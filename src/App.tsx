@@ -34,47 +34,44 @@ function App() {
     })
   }
 
-  const queryPDF = async (file: File, question: string): Promise<QueryResult> => {
+  const queryAllPDFs = async (files: File[], question: string): Promise<string> => {
     try {
-      const base64 = await fileToBase64(file)
-      
       const anthropic = new Anthropic({
         apiKey: apiKey,
         dangerouslyAllowBrowser: true
       })
 
+      const content: any[] = []
+      
+      for (const file of files) {
+        const base64 = await fileToBase64(file)
+        content.push({
+          type: 'document',
+          source: {
+            type: 'base64',
+            media_type: 'application/pdf',
+            data: base64
+          }
+        })
+      }
+      
+      content.push({
+        type: 'text',
+        text: question
+      })
+
       const response = await anthropic.messages.create({
         model: 'claude-3-5-sonnet-20241022',
-        max_tokens: 1000,
+        max_tokens: 2000,
         messages: [{
           role: 'user',
-          content: [
-            {
-              type: 'document',
-              source: {
-                type: 'base64',
-                media_type: 'application/pdf',
-                data: base64
-              }
-            },
-            {
-              type: 'text',
-              text: question
-            }
-          ]
+          content: content
         }]
       })
 
-      return {
-        filename: file.name,
-        result: response.content[0].type === 'text' ? response.content[0].text : 'No text response'
-      }
+      return response.content[0].type === 'text' ? response.content[0].text : 'No text response'
     } catch (error) {
-      return {
-        filename: file.name,
-        result: '',
-        error: error instanceof Error ? error.message : 'Unknown error'
-      }
+      throw error
     }
   }
 
@@ -93,11 +90,17 @@ function App() {
     setResults([])
 
     try {
-      const promises = files.map(file => queryPDF(file, question))
-      const results = await Promise.all(promises)
-      setResults(results)
+      const result = await queryAllPDFs(files, question)
+      setResults([{
+        filename: files.length === 1 ? files[0].name : `${files.length} PDFs`,
+        result: result
+      }])
     } catch (error) {
-      console.error('Error processing PDFs:', error)
+      setResults([{
+        filename: files.length === 1 ? files[0].name : `${files.length} PDFs`,
+        result: '',
+        error: error instanceof Error ? error.message : 'Unknown error'
+      }])
     } finally {
       setLoading(false)
     }
